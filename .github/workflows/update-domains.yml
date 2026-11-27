@@ -1,0 +1,46 @@
+name: Update domains list
+
+on:
+  schedule:
+    - cron: "0 3 */2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-domains
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build domains list
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts -o hosts.raw
+          sed -e 's/\r$//' -e 's/#.*$//' hosts.raw \
+          | awk '$1=="0.0.0.0" && NF>=2 {print tolower($2)}' \
+          | grep -Ev '^(0\.0\.0\.0|localhost|localhost\.localdomain|local|broadcasthost|ip6-.*)$' \
+          | grep -E '^[a-z0-9._-]+\.[a-z0-9-]+$' \
+          | LC_ALL=C sort -u > domains.txt.new
+          n=$(wc -l < domains.txt.new)
+          echo "Domains: $n"
+          [ "$n" -gt 50000 ] || { echo "Too few domains, abort"; exit 1; }
+          mv domains.txt.new domains.txt
+          rm -f hosts.raw
+
+      - name: Commit if changed
+        run: |
+          if [ -n "$(git status --porcelain domains.txt)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add domains.txt
+            git commit -m "Update domains list $(date -u +%F)"
+            git push
+          else
+            echo "No changes"
+          fi
