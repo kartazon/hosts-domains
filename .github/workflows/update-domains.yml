@@ -1,4 +1,4 @@
-name: Update domains list
+name: Update domains lists
 
 on:
   schedule:
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build domains list
+      - name: Build domains.txt (StevenBlack hosts)
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts -o hosts.raw
@@ -28,18 +28,32 @@ jobs:
           | grep -E '^[a-z0-9._-]+\.[a-z0-9-]+$' \
           | LC_ALL=C sort -u > domains.txt.new
           n=$(wc -l < domains.txt.new)
-          echo "Domains: $n"
+          echo "domains.txt: $n"
           [ "$n" -gt 50000 ] || { echo "Too few domains, abort"; exit 1; }
           mv domains.txt.new domains.txt
           rm -f hosts.raw
 
+      - name: Build small-oisd.txt (OISD small, domainswild2)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://small.oisd.nl/domainswild2 -o oisd.raw
+          sed -e 's/\r$//' -e 's/#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' oisd.raw \
+          | tr 'A-Z' 'a-z' \
+          | grep -E '^[a-z0-9._-]+\.[a-z0-9-]+$' \
+          | LC_ALL=C sort -u > small-oisd.txt.new
+          n=$(wc -l < small-oisd.txt.new)
+          echo "small-oisd.txt: $n"
+          [ "$n" -gt 20000 ] || { echo "Too few domains, abort"; exit 1; }
+          mv small-oisd.txt.new small-oisd.txt
+          rm -f oisd.raw
+
       - name: Commit if changed
         run: |
-          if [ -n "$(git status --porcelain domains.txt)" ]; then
+          if [ -n "$(git status --porcelain domains.txt small-oisd.txt)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add domains.txt
-            git commit -m "Update domains list $(date -u +%F)"
+            git add domains.txt small-oisd.txt
+            git commit -m "Update domains lists $(date -u +%F)"
             git push
           else
             echo "No changes"
